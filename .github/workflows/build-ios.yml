@@ -112,10 +112,6 @@ jobs:
             <dict>
               <key>NSAllowsArbitraryLoads</key>
               <true/>
-              <key>NSAllowsArbitraryLoadsInMedia</key>
-              <true/>
-              <key>NSAllowsLocalNetworking</key>
-              <true/>
               <key>NSExceptionDomains</key>
               <dict>
                 <key>veotv.info</key>

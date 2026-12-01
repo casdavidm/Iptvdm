@@ -70,7 +70,7 @@ class IPTVManager: ObservableObject {
         }
     }
 
-    @Published var serverUrl: String = UserDefaults.standard.string(forKey: "xc_server") ?? "http://veotv.info:8880" {
+    @Published var serverUrl: String = UserDefaults.standard.string(forKey: "xc_server") ?? "http://bestpmp.cloud:2052" {
         didSet { UserDefaults.standard.set(serverUrl, forKey: "xc_server") }
     }
     @Published var username: String = UserDefaults.standard.string(forKey: "xc_user") ?? "" {
