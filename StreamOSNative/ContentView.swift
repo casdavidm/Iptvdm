@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var controlsTimer: Timer? = nil
     @State private var isBottomBarVisible: Bool = true
     @State private var lastScrollOffset: CGFloat = 0
+    @State private var seriesToShow: XtreamChannel? = nil
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -73,6 +74,11 @@ struct ContentView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
 
+                    // MARK: - Secciones: En vivo · Películas · Series
+                    SectionSwitcher(selected: iptv.section) { iptv.switchSection($0) }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 14)
+
                     // MARK: - Buscador y modo de vista
                     HStack(spacing: 12) {
                         searchBarView
@@ -90,7 +96,7 @@ struct ContentView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 14)
+                    .padding(.top, 10)
 
                     // MARK: - Categorías rápidas
                     categoryChipsView
@@ -147,6 +153,11 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView(iptv: iptv)
         }
+        .sheet(item: $seriesToShow) { series in
+            SeriesDetailView(iptv: iptv, series: series) { episode in
+                select(episode)
+            }
+        }
         .onChange(of: iptv.activeTab) { _ in
             dismissKeyboard()
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -174,6 +185,20 @@ struct ContentView: View {
             if iptv.channels.isEmpty && !iptv.password.isEmpty {
                 iptv.fetchChannels()
             }
+            #if DEBUG
+            // Pruebas en el simulador: -debug_section "Películas" | "Series", -debug_open_first YES
+            if let raw = UserDefaults.standard.string(forKey: "debug_section"), let section = ContentSection(rawValue: raw) {
+                iptv.switchSection(section)
+                if let query = UserDefaults.standard.string(forKey: "debug_search") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 10) { iptv.searchText = query }
+                }
+                if UserDefaults.standard.bool(forKey: "debug_open_first") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+                        if let first = iptv.filteredChannels.first { select(first) }
+                    }
+                }
+            }
+            #endif
         }
     }
 
@@ -185,7 +210,7 @@ struct ContentView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(iptv.searchText.isEmpty ? Color.appTextSecondary : Color.appAccent)
 
-            TextField("Buscar canal…", text: $iptv.searchText)
+            TextField(searchPlaceholder, text: $iptv.searchText)
                 .font(.system(size: 14))
                 .foregroundColor(Color.appTextPrimary)
                 .tint(Color.appAccent)
@@ -245,6 +270,22 @@ struct ContentView: View {
             VStack(spacing: 14) {
                 EmptyStateView(icon: "wifi.exclamationmark", title: err)
 
+                Button(action: {
+                    hapticTap()
+                    iptv.retryCurrentSection()
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.clockwise")
+                        Text("Reintentar")
+                    }
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Color.appAccent)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+                .neumorphicRaised(Capsule(), shadowRadius: 6)
+
                 Button(action: { showSettings = true }) {
                     HStack(spacing: 6) {
                         Image(systemName: "gearshape")
@@ -285,7 +326,25 @@ struct ContentView: View {
                     }
                     .frame(height: 0)
 
-                    if iptv.isGridView {
+                    if iptv.isGridView && iptv.section != .live {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 16) {
+                            ForEach(iptv.filteredChannels, id: \.id) { item in
+                                PosterGridCard(
+                                    item: item,
+                                    isSelected: isSelected(item),
+                                    isFavorite: iptv.isFavorite(item),
+                                    onSelect: { select(item) },
+                                    onToggleFavorite: {
+                                        hapticTap()
+                                        iptv.toggleFavorite(item)
+                                    }
+                                )
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 110)
+                    } else if iptv.isGridView {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                             ForEach(iptv.filteredChannels, id: \.id) { channel in
                                 ChannelGridCard(
@@ -314,7 +373,7 @@ struct ContentView: View {
                                     isFavorite: iptv.isFavorite(channel),
                                     onSelect: { select(channel) },
                                     onPlayTapped: {
-                                        if isSelected(channel) {
+                                        if isSelected(channel) && channel.kind != .series {
                                             togglePlayback()
                                         } else {
                                             select(channel)
@@ -354,26 +413,37 @@ struct ContentView: View {
         }
     }
 
+    private var searchPlaceholder: String {
+        switch iptv.section {
+        case .live: return "Buscar canal…"
+        case .movies: return "Buscar película…"
+        case .series: return "Buscar serie…"
+        }
+    }
+
     private var emptyIcon: String {
         switch iptv.activeTab {
         case .favorites: return "star.slash"
         case .recent: return "clock.arrow.circlepath"
-        case .all: return iptv.searchText.isEmpty ? "tv.slash" : "magnifyingglass"
+        case .all:
+            if !iptv.searchText.isEmpty { return "magnifyingglass" }
+            return iptv.section == .live ? "tv.slash" : "film"
         }
     }
 
     private var emptyTitle: String {
+        let noun = iptv.section.itemNoun
         switch iptv.activeTab {
-        case .favorites: return "No tienes canales favoritos aún."
-        case .recent: return "Sin canales recientes."
-        case .all: return iptv.searchText.isEmpty ? "No se encontraron canales." : "Ningún canal coincide con \"\(iptv.searchText)\"."
+        case .favorites: return "Aún no tienes favoritos en \(iptv.section.rawValue)."
+        case .recent: return "Sin \(noun) recientes."
+        case .all: return iptv.searchText.isEmpty ? "No se encontraron \(noun)." : "Nada coincide con \"\(iptv.searchText)\"."
         }
     }
 
     private var emptyHint: String? {
         switch iptv.activeTab {
-        case .favorites: return "Toca la estrella en cualquier canal para agregarlo aquí."
-        case .recent: return "Los canales que reproduzcas aparecerán aquí."
+        case .favorites: return "Toca la estrella en cualquier elemento para agregarlo aquí."
+        case .recent: return "Lo que reproduzcas aparecerá aquí."
         case .all: return nil
         }
     }
@@ -382,12 +452,17 @@ struct ContentView: View {
 
     private func isSelected(_ channel: XtreamChannel) -> Bool {
         guard let current = iptv.selectedChannel else { return false }
-        return (current.streamId == channel.streamId && !channel.streamId.isEmpty) || current.id == channel.id
+        return current.libraryKey == channel.libraryKey || current.id == channel.id
     }
 
     private func select(_ channel: XtreamChannel) {
         hapticTap()
         dismissKeyboard()
+        // Una serie abre su ficha de temporadas y episodios
+        if channel.kind == .series {
+            seriesToShow = channel
+            return
+        }
         isPlaying = true
         iptv.selectedChannel = channel
         iptv.recordWatched(channel)

@@ -12,9 +12,10 @@ struct NowPlayingBarView: View {
 
     private var statusText: String {
         guard let channel = channel else {
-            return isLoading ? "Cargando canales…" : "Elige un canal para empezar"
+            return isLoading ? "Cargando…" : "Elige qué ver para empezar"
         }
-        return isPlaying ? "En vivo · \(channel.category)" : "En pausa · \(channel.category)"
+        let state = isPlaying ? (channel.isLive ? "En vivo" : "Reproduciendo") : "En pausa"
+        return "\(state) · \(channel.category)"
     }
 
     var body: some View {

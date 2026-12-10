@@ -398,3 +398,53 @@ struct ScrollOffsetPreferenceKey: PreferenceKey {
         value = nextValue()
     }
 }
+
+// MARK: - Selector de sección: En vivo · Películas · Series
+
+struct SectionSwitcher: View {
+    let selected: ContentSection
+    let onSelect: (ContentSection) -> Void
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(ContentSection.allCases) { section in
+                let isSelected = section == selected
+
+                Button(action: {
+                    guard !isSelected else { return }
+                    hapticTap()
+                    dismissKeyboard()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        onSelect(section)
+                    }
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: section.icon)
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(section.rawValue)
+                            .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(isSelected ? Color.appBackground : Color.appTextSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(Color.appAccent)
+                                .shadow(color: Color.appAccent.opacity(0.3), radius: 8)
+                                .matchedGeometryEffect(id: "pill", in: pill)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(section.rawValue)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .neumorphicInset(Capsule())
+    }
+}

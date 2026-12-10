@@ -44,7 +44,7 @@ struct CategoriesDrawerView: View {
                 // MARK: - Título y buscador hundido
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        SectionLabel(text: "Categorías")
+                        SectionLabel(text: "Categorías · \(iptv.section.rawValue)")
                         Spacer()
                         Text("\(iptv.categories.count)")
                             .font(.retro(14))

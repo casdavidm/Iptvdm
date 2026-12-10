@@ -20,10 +20,10 @@ struct VideoPlayerCardView: View {
         ZStack {
             if let selected = channel {
                 #if canImport(MobileVLCKit)
-                VLCPlayerView(streamUrl: selected.tsUrl, isPlaying: $isPlaying)
+                VLCPlayerView(streamUrl: selected.tsUrl, isPlaying: $isPlaying, isLive: selected.isLive)
                     .background(Color.black)
                 #else
-                NativePlayerView(streamUrl: selected.hlsUrl, isPlaying: $isPlaying)
+                NativePlayerView(streamUrl: selected.hlsUrl, isPlaying: $isPlaying, isLive: selected.isLive)
                     .background(Color.black)
                 #endif
 
@@ -70,7 +70,7 @@ struct VideoPlayerCardView: View {
                         Circle()
                             .fill(isPlaying ? Color.appAccent : Color.appTextSecondary)
                             .frame(width: 7, height: 7)
-                        Text(isPlaying ? "EN VIVO" : "EN PAUSA")
+                        Text(isPlaying ? (selected.isLive ? "EN VIVO" : "REPRODUCIENDO") : "EN PAUSA")
                             .font(.system(size: 10, weight: .bold))
                             .tracking(1)
                             .foregroundColor(isPlaying ? Color.appAccent : Color.appTextSecondary)
@@ -111,9 +111,14 @@ struct VideoPlayerCardView: View {
 
             Spacer()
 
-            // Barra inferior: sincronizar y pantalla completa
-            HStack {
-                overlayPill(icon: "arrow.clockwise", text: "Sincronizar en vivo", action: onResync)
+            // Barra inferior: sincronizar (en vivo) o saltar (películas y episodios) y pantalla completa
+            HStack(spacing: 8) {
+                if selected.isLive {
+                    overlayPill(icon: "arrow.clockwise", text: "Sincronizar en vivo", action: onResync)
+                } else {
+                    overlayPill(icon: "gobackward.10", text: "10 s") { requestSeek(by: -10) }
+                    overlayPill(icon: "goforward.30", text: "30 s") { requestSeek(by: 30) }
+                }
 
                 Spacer()
 

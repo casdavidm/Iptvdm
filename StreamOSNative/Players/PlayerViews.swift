@@ -1,6 +1,17 @@
 import SwiftUI
 import AVKit
 
+// MARK: - Saltos en películas y episodios
+
+extension Notification.Name {
+    /// object: Double con los segundos a saltar (negativo = atrás)
+    static let dmtvSeek = Notification.Name("dmtvSeek")
+}
+
+func requestSeek(by seconds: Double) {
+    NotificationCenter.default.post(name: .dmtvSeek, object: seconds)
+}
+
 // MARK: - VLC Player (MobileVLCKit)
 #if canImport(MobileVLCKit)
 import MobileVLCKit
@@ -8,16 +19,26 @@ import MobileVLCKit
 struct VLCPlayerView: UIViewRepresentable {
     let streamUrl: String
     @Binding var isPlaying: Bool
+    var isLive: Bool = true
 
     class Coordinator: NSObject, VLCMediaPlayerDelegate {
         var mediaPlayer: VLCMediaPlayer = VLCMediaPlayer()
         var currentUrl: String = ""
         var parent: VLCPlayerView
+        private var seekObserver: Any?
 
         init(_ parent: VLCPlayerView) {
             self.parent = parent
             super.init()
             mediaPlayer.delegate = self
+            seekObserver = NotificationCenter.default.addObserver(forName: .dmtvSeek, object: nil, queue: .main) { [weak self] note in
+                guard let self = self, let seconds = note.object as? Double, self.mediaPlayer.isSeekable else { return }
+                if seconds >= 0 {
+                    self.mediaPlayer.jumpForward(Int32(seconds))
+                } else {
+                    self.mediaPlayer.jumpBackward(Int32(-seconds))
+                }
+            }
         }
 
         func playStream(url: String) {
@@ -49,6 +70,8 @@ struct VLCPlayerView: UIViewRepresentable {
         }
 
         func resumeStream() {
+            // Una película que terminó no vuelve a empezar sola
+            if !parent.isLive && mediaPlayer.state == .ended { return }
             if mediaPlayer.state == .paused {
                 mediaPlayer.play()
             } else if !currentUrl.isEmpty {
@@ -57,6 +80,7 @@ struct VLCPlayerView: UIViewRepresentable {
         }
 
         deinit {
+            if let obs = seekObserver { NotificationCenter.default.removeObserver(obs) }
             mediaPlayer.stop()
             mediaPlayer.drawable = nil
         }
@@ -77,6 +101,7 @@ struct VLCPlayerView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.parent = self
         if context.coordinator.currentUrl != streamUrl {
             context.coordinator.playStream(url: streamUrl)
         } else {
@@ -103,10 +128,22 @@ struct VLCPlayerView: UIViewRepresentable {
 struct NativePlayerView: UIViewControllerRepresentable {
     let streamUrl: String
     @Binding var isPlaying: Bool
+    var isLive: Bool = true
 
     class Coordinator: NSObject {
         var currentUrl: String = ""
+        var isLive: Bool = true
         weak var player: AVPlayer?
+        private var seekObserver: Any?
+
+        override init() {
+            super.init()
+            seekObserver = NotificationCenter.default.addObserver(forName: .dmtvSeek, object: nil, queue: .main) { [weak self] note in
+                guard let self = self, !self.isLive, let seconds = note.object as? Double, let player = self.player else { return }
+                let target = max(0, player.currentTime().seconds + seconds)
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+            }
+        }
         private var watchdogTimer: Timer?
         private var stallSeconds: Double = 0
         private var lastObservedTime: Double = -1.0
@@ -141,7 +178,8 @@ struct NativePlayerView: UIViewControllerRepresentable {
                 p.playImmediately(atRate: 1.0)
             }
 
-            startWatchdog(for: player)
+            // El vigilante de cortes es solo para TV en vivo: en una película reiniciaría desde el principio
+            if isLive { startWatchdog(for: player) }
         }
 
         func startWatchdog(for player: AVPlayer) {
@@ -234,6 +272,7 @@ struct NativePlayerView: UIViewControllerRepresentable {
         }
 
         deinit {
+            if let obs = seekObserver { NotificationCenter.default.removeObserver(obs) }
             stopWatchdog()
             cleanObservers()
         }
@@ -252,8 +291,9 @@ struct NativePlayerView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
+        context.coordinator.isLive = isLive
         var targetUrl = streamUrl
-        if targetUrl.hasSuffix(".ts") {
+        if isLive && targetUrl.hasSuffix(".ts") {
             targetUrl = String(targetUrl.dropLast(3)) + ".m3u8"
         }
 
@@ -274,7 +314,7 @@ struct NativePlayerView: UIViewControllerRepresentable {
             let asset = AVURLAsset(url: url, options: options)
             let item = AVPlayerItem(asset: asset)
             item.preferredForwardBufferDuration = 10.0
-            item.canUseNetworkResourcesForLiveStreamingWhilePaused = true
+            item.canUseNetworkResourcesForLiveStreamingWhilePaused = isLive
 
             let player = AVPlayer(playerItem: item)
             player.automaticallyWaitsToMinimizeStalling = true
